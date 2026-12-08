@@ -3,6 +3,9 @@
 Thin wrapper around whisper-timestamped ``scripts.process_recordings`` that always
 passes hotwords, initial_prompt, and result_corrector from
 ``phologtolabstreaminglayer.domain_vocabulary``.
+
+Default backend is **Cohere Transcribe 2 Nano** (local transformers). Live mic
+transcription in LoggerApp stays on faster-whisper and does not use Cohere.
 """
 
 from __future__ import annotations
@@ -10,6 +13,21 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+
+# Batch defaults (live mic is separate — see LiveWhisperTranscriptionAppMixin).
+DEFAULT_BACKEND = "cohere"
+DEFAULT_MODEL = "cohere-transcribe-2-nano"
+DEFAULT_COHERE_TRANSCRIPT_MODE = "verbatim"
+DEFAULT_CRISPER_MODE = "verbatim"
+DEFAULT_CRISPER_RUNTIME = "auto"
+
+_BACKEND_CHOICES = (
+    "cohere",
+    "cohere-transcribe",
+    "crisperwhisper",
+    "openai-whisper",
+    "transformers",
+)
 
 
 def _ensure_whisper_scripts_on_path() -> Path:
@@ -21,6 +39,32 @@ def _ensure_whisper_scripts_on_path() -> Path:
     if root_str not in sys.path:
         sys.path.insert(0, root_str)
     return root
+
+
+def build_process_recordings_call_kwargs(
+    process_recordings_kwargs: dict,
+    *,
+    backend: str = DEFAULT_BACKEND,
+    model_name: str = DEFAULT_MODEL,
+    cohere_transcript_mode: str = DEFAULT_COHERE_TRANSCRIPT_MODE,
+    crisper_mode: str = DEFAULT_CRISPER_MODE,
+    crisper_runtime: str = DEFAULT_CRISPER_RUNTIME,
+    hotwords=None,
+    initial_prompt=None,
+    result_corrector=None,
+) -> dict:
+    """Merge format/path kwargs with PhoLog transcription + domain settings."""
+    return {
+        **process_recordings_kwargs,
+        "backend": backend,
+        "model_name": model_name,
+        "cohere_transcript_mode": cohere_transcript_mode,
+        "crisper_mode": crisper_mode,
+        "crisper_runtime": crisper_runtime,
+        "hotwords": hotwords,
+        "initial_prompt": initial_prompt,
+        "result_corrector": result_corrector,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Batch-transcribe recordings with PhoLog domain phrase boosting. "
+            "Default backend is Cohere Transcribe 2 Nano (batch/offline only; "
+            "live mic uses faster-whisper). "
             "Provide at most one of --filelist or --recordings_dir; "
             "when neither is set, uses the format's default input mode."
         )
@@ -79,6 +125,39 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Comma-separated media extensions for directory mode (e.g. .m4a,.caf)",
     )
+    parser.add_argument(
+        "--backend",
+        default=DEFAULT_BACKEND,
+        choices=list(_BACKEND_CHOICES),
+        help=f"ASR backend (default: {DEFAULT_BACKEND})",
+    )
+    parser.add_argument(
+        "--model",
+        dest="model_name",
+        default=DEFAULT_MODEL,
+        help=(
+            "Model name or HF id (default: cohere-transcribe-2-nano; "
+            "also cohere-transcribe-2, turbo, medium.en, …)"
+        ),
+    )
+    parser.add_argument(
+        "--cohere_transcript_mode",
+        default=DEFAULT_COHERE_TRANSCRIPT_MODE,
+        choices=["verbatim", "clean"],
+        help="Cohere verbatim vs clean transcript (backend=cohere only)",
+    )
+    parser.add_argument(
+        "--crisper_mode",
+        default=DEFAULT_CRISPER_MODE,
+        choices=["verbatim", "intended"],
+        help="CrisperWhisper mode (backend=crisperwhisper only)",
+    )
+    parser.add_argument(
+        "--crisper_runtime",
+        default=DEFAULT_CRISPER_RUNTIME,
+        choices=["auto", "ct2", "transformers"],
+        help="CrisperWhisper runtime (backend=crisperwhisper only)",
+    )
     args = parser.parse_args(argv)
 
     if args.filelist is not None and args.recordings_dir is not None:
@@ -114,22 +193,26 @@ def main(argv: list[str] | None = None) -> int:
             video_extensions=args.video_extensions,
         )
 
+    call_kwargs = build_process_recordings_call_kwargs(
+        process_recordings_kwargs,
+        backend=args.backend,
+        model_name=args.model_name,
+        cohere_transcript_mode=args.cohere_transcript_mode,
+        crisper_mode=args.crisper_mode,
+        crisper_runtime=args.crisper_runtime,
+        hotwords=get_hotwords(),
+        initial_prompt=get_initial_prompt(),
+        result_corrector=apply_domain_corrections_to_result,
+    )
+
     print(
         f"Active recordings format: {fmt.id} ({fmt.label}) -> "
-        f"{process_recordings_kwargs} (with PhoLog domain vocabulary)"
+        f"backend={call_kwargs['backend']!r} model={call_kwargs['model_name']!r} "
+        f"paths={process_recordings_kwargs} (with PhoLog domain vocabulary)"
     )
 
     try:
-        output_files = process_recordings(
-            **process_recordings_kwargs,
-            backend="crisperwhisper",
-            model_name="turbo",
-            crisper_mode="verbatim",
-            crisper_runtime="auto",
-            hotwords=get_hotwords(),
-            initial_prompt=get_initial_prompt(),
-            result_corrector=apply_domain_corrections_to_result,
-        )
+        output_files = process_recordings(**call_kwargs)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130

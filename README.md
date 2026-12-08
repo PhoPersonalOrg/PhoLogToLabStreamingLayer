@@ -94,6 +94,23 @@ Theme-aware icons are loaded from the `icons/` folder when present:
 
 The application detects system theme on Windows (registry) and uses a heuristic elsewhere.
 
+## Batch transcription (Cohere Transcribe 2)
+
+Offline batch transcription with PhoLog domain vocabulary defaults to **Cohere Transcribe 2 Nano** (`backend=cohere`, `model=cohere-transcribe-2-nano`). Live mic transcription in the LoggerApp stays on **faster-whisper** (`large-v3`) and does not use Cohere.
+
+```bash
+# Defaults: Cohere nano + domain hotwords / post-decode corrections
+python scripts/process_recordings_with_domain.py --recordings_dir PATH
+
+# Full Cohere Transcribe 2, clean mode
+python scripts/process_recordings_with_domain.py --model cohere-transcribe-2 --cohere_transcript_mode clean
+
+# Fall back to CrisperWhisper if needed
+python scripts/process_recordings_with_domain.py --backend crisperwhisper --model turbo
+```
+
+Requires Python **3.11+** and the sibling editable `whisper-timestamped` (with the `cohere` extra / transformers main).
+
 ## Notes
 
 - Global hotkey `Ctrl+Alt+L` is **off by default**; enable via `should_register_global_hotkey` on `LoggerApp` if needed
