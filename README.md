@@ -96,7 +96,7 @@ The application detects system theme on Windows (registry) and uses a heuristic 
 
 ## Batch transcription (Cohere Transcribe 2)
 
-Offline batch transcription with PhoLog domain vocabulary defaults to **Cohere Transcribe 2 Nano** (`backend=cohere`, `model=cohere-transcribe-2-nano`). Live mic transcription in the LoggerApp stays on **faster-whisper** (`large-v3`) and does not use Cohere.
+Offline batch transcription with PhoLog domain vocabulary defaults to **Cohere Transcribe 2 Nano** (`backend=cohere`, `model=cohere-transcribe-2-nano`). Live mic in the LoggerApp defaults to **faster-whisper** (`large-v3`) and can also use **`crisperwhisper-turbo`** or Cohere models from Transcription Settings (heavier first load).
 
 ```bash
 # Defaults: Cohere nano + domain hotwords / post-decode corrections

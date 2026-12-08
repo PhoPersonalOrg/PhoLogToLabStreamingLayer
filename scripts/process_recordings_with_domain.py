@@ -5,7 +5,8 @@ passes hotwords, initial_prompt, and result_corrector from
 ``phologtolabstreaminglayer.domain_vocabulary``.
 
 Default backend is **Cohere Transcribe 2 Nano** (local transformers). Live mic
-transcription in LoggerApp stays on faster-whisper and does not use Cohere.
+in LoggerApp defaults to faster-whisper but can also use Crisper/Cohere via
+Transcription Settings.
 """
 
 from __future__ import annotations
