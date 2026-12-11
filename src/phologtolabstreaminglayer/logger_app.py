@@ -87,6 +87,11 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         
         # Shutdown flag to prevent GUI updates during shutdown
         self._shutting_down = False
+        self._shutdown_complete = False
+        self._shutdown_thread: Optional[threading.Thread] = None
+        self._shutdown_started_at: Optional[float] = None
+        # Budget covers discovery join (~2.5s) + transcription stop (~4s) + recording join (~10s)
+        self._shutdown_hard_timeout_s = 20.0
         
         # Timestamp tracking for text entry
         self.main_text_start_editing_timestamp = None
@@ -602,11 +607,16 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         else:
             self.minimize_to_tray()
     
-    def quit_app(self):
-        """Quit the application completely"""
-        if self.system_tray:
-            self.system_tray.stop()
-        self.on_closing()
+    def quit_app(self, icon=None, item=None):
+        """Quit the application completely.
+
+        Marshal onto the Tk main thread. Do not call system_tray.stop() here —
+        stopping the tray from its own menu callback deadlocks on Windows.
+        """
+        try:
+            self.root.after(0, self.on_closing)
+        except Exception:
+            self.on_closing()
 
 
     # Resume _____________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ #
@@ -1357,8 +1367,8 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             
             while self.recording and not self._shutting_down:
                 try:
-                    # Check if LabRecorder is still recording
-                    if hasattr(self.lab_recorder, 'is_recording') and not self.lab_recorder.is_recording:
+                    # Check if LabRecorder is still recording (call is_recording())
+                    if not self._lab_recorder_is_recording():
                         print("LabRecorder stopped recording unexpectedly")
                         # Notify user via GUI
                         if not self._shutting_down:
@@ -1439,8 +1449,13 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
                 self.save_backup()
 
 
-    def stop_recording(self):
-        """Stop XDF recording and save file"""
+    def stop_recording(self, join_timeout: float = 2.0):
+        """Stop XDF recording and save file.
+
+        join_timeout: seconds to wait for the recording worker. Interactive Stop
+        keeps a short timeout on the UI thread; shutdown uses a longer budget
+        from the background shutdown worker.
+        """
         if not self.recording:
             return
         
@@ -1453,9 +1468,9 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         stop_message = f"RECORDING_STOPPED: {os.path.basename(self.xdf_filename)}"
         self.send_lsl_message(stop_message)
    
-        # Wait for recording thread to finish
+        # Wait for recording thread to finish (LabRecorder stop runs inside the worker)
         if self.recording_thread and self.recording_thread.is_alive():
-            self.recording_thread.join(timeout=2.0)
+            self.recording_thread.join(timeout=join_timeout)
         
         # Handle file saving based on recording method
         if self.is_lab_recorder_available():
@@ -1834,12 +1849,26 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             return False
     
 
+    def _lab_recorder_is_recording(self) -> bool:
+        """Safely check LabRecorder recording state (method or property)."""
+        if self.lab_recorder is None:
+            return False
+        is_recording_attr = getattr(self.lab_recorder, 'is_recording', None)
+        if is_recording_attr is None:
+            return False
+        try:
+            if callable(is_recording_attr):
+                return bool(is_recording_attr())
+            return bool(is_recording_attr)
+        except Exception:
+            return False
+
     def cleanup_lab_recorder(self):
         """Clean up lab-recorder resources"""
         try:
             if self.lab_recorder is not None:
-                # Stop any active recording
-                if hasattr(self.lab_recorder, 'is_recording') and self.lab_recorder.is_recording:
+                # Only stop if still recording (is_recording is a method — must call it)
+                if self._lab_recorder_is_recording():
                     self.lab_recorder.stop_recording()
                 self.lab_recorder = None
                 print("LabRecorder cleaned up successfully")
@@ -1863,11 +1892,11 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         print("Stream discovery started")
     
 
-    def stop_stream_discovery(self):
-        """Stop stream discovery"""
+    def stop_stream_discovery(self, join_timeout: float = 2.5):
+        """Stop stream discovery and wait briefly for the worker to leave resolve_streams."""
         self.stream_discovery_active = False
         if self.stream_monitor_thread and self.stream_monitor_thread.is_alive():
-            self.stream_monitor_thread.join(timeout=2.0)
+            self.stream_monitor_thread.join(timeout=join_timeout)
         print("Stream discovery stopped")
     
 
@@ -1880,6 +1909,10 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             try:
                 # Discover all available LSL streams
                 streams = pylsl.resolve_streams(wait_time=1.0)
+
+                # Exit promptly after a blocking resolve if shutdown started mid-call
+                if not self.stream_discovery_active or self._shutting_down:
+                    break
                 
                 # Reset error counter on successful discovery
                 consecutive_errors = 0
@@ -1898,7 +1931,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
                 # Use lock to safely compare and update discovered_streams
                 new_streams = set()
                 with self._stream_discovery_lock:
-                    if self._shutting_down:
+                    if self._shutting_down or not self.stream_discovery_active:
                         break
                     if new_discovered != self.discovered_streams:
                         # Detect disconnected streams
@@ -1917,7 +1950,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
                         self.discovered_streams = new_discovered
                 
                 # Schedule GUI update on main thread (outside lock to avoid blocking)
-                if not self._shutting_down:
+                if not self._shutting_down and self.stream_discovery_active:
                     self.root.after(0, self.update_stream_display)
                     
                     # Try to auto-start recording if we haven't already and streams are available
@@ -2123,68 +2156,143 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
     
 
     def on_closing(self):
-        """Handle window closing"""
-        # Set shutdown flag to prevent GUI updates
+        """Handle window closing without blocking the Tk main thread.
+
+        Heavy teardown (LSL resolve/close, LabRecorder stop, transcription stop,
+        tray stop) runs on a background worker. The UI polls until complete or a
+        hard timeout, then destroys the root so Windows does not show Not Responding.
+        """
+        if self._shutting_down:
+            return
+
         self._shutting_down = True
-        
-        # Stop transcription if active
-        if self.transcription_active:
-            self.stop_live_transcription()
+        self._shutdown_complete = False
+        self._shutdown_started_at = time.time()
 
-        # Stop recording if active
-        if self.recording:
-            self.stop_recording()
-        
-        # Stop stream discovery
-        self.stop_stream_discovery()
-        
-        # Wait for threads to fully stop before cleaning up resources
-        # Check if recording thread is still alive after stop_recording
-        if hasattr(self, 'recording_thread') and self.recording_thread and self.recording_thread.is_alive():
-            print("Warning: Recording thread did not stop cleanly within timeout")
-        
-        # Check if stream discovery thread is still alive after stop_stream_discovery
-        if hasattr(self, 'stream_monitor_thread') and self.stream_monitor_thread and self.stream_monitor_thread.is_alive():
-            print("Warning: Stream discovery thread did not stop cleanly within timeout")
-        
-        # Clean up global hotkey
-        self.cleanup_GlobalHotkeyMixin()
-        
-        # Restore stdout/stderr streams from console output capture
-        if hasattr(self, 'console_output_frame') and self.console_output_frame is not None:
-            self.console_output_frame.restore_streams()
-        
-        # Clean up system tray
-        if self.system_tray:
-            self.system_tray.stop()
-        
-        # Clean up lab-recorder
-        self.cleanup_lab_recorder()
-        
-        # Stop taskbar overlay flashing
-        self.stop_taskbar_overlay_flash()
-        
-        # Clean up LSL resources (only after threads have stopped or been confirmed stopped)
-        if hasattr(self, 'outlets') and self.outlets:
-            # for an_outlet_name, an_outlet in self.outlets:
-            outlet_names: List[str] = list(self.outlets.keys())
-            for an_outlet_name in outlet_names:
-                self.outlets.pop(an_outlet_name)
-            self.outlets = None
-            del self.outlets
+        if self._shutdown_thread is None or not self._shutdown_thread.is_alive():
+            self._shutdown_thread = threading.Thread(
+                target=self._shutdown_worker,
+                name="LoggerAppShutdown",
+                daemon=True,
+            )
+            self._shutdown_thread.start()
 
-        if hasattr(self, 'inlets') and self.inlets is not None:
-            a_names: List[str] = list(self.inlets.keys())
-            for a_name in a_names:
-                self.inlets.pop(a_name)
-            self.inlets = None
-            del self.inlets
+        try:
+            self.root.after(100, self._poll_shutdown_complete)
+        except tk.TclError:
+            # Root already going away; worker will still clean up as best it can
+            pass
 
+    def _poll_shutdown_complete(self):
+        """Poll from Tk until background shutdown finishes or hard timeout."""
+        timed_out = False
+        if self._shutdown_started_at is not None:
+            timed_out = (time.time() - self._shutdown_started_at) >= self._shutdown_hard_timeout_s
 
-        # Release singleton lock
-        self.release_singleton_lock()
-        
-        self.root.destroy()
+        if self._shutdown_complete or timed_out:
+            if timed_out and not self._shutdown_complete:
+                print(
+                    f"Warning: Shutdown exceeded {self._shutdown_hard_timeout_s:.0f}s; "
+                    "forcing window destroy"
+                )
+                self._shutdown_complete = True
+            try:
+                self.root.destroy()
+            except tk.TclError:
+                pass
+            return
+
+        try:
+            self.root.after(100, self._poll_shutdown_complete)
+        except tk.TclError:
+            pass
+
+    def _shutdown_worker(self):
+        """Ordered teardown off the UI thread. Discovery stops before LabRecorder close."""
+        try:
+            # 1. Stop stream discovery first so resolve_streams is not concurrent with inlet close
+            self.stop_stream_discovery(join_timeout=2.5)
+            if hasattr(self, 'stream_monitor_thread') and self.stream_monitor_thread and self.stream_monitor_thread.is_alive():
+                print("Warning: Stream discovery thread did not stop cleanly within timeout")
+
+            # 2. Stop live transcription (joins already have timeouts inside LiveTranscriber.stop)
+            if getattr(self, 'transcription_active', False):
+                try:
+                    self.stop_live_transcription()
+                except Exception as e:
+                    print(f"Error stopping live transcription during shutdown: {e}")
+
+            # 3. Stop recording with a longer join budget (LabRecorder stop_all is per-stream)
+            if self.recording:
+                try:
+                    self.stop_recording(join_timeout=10.0)
+                except Exception as e:
+                    print(f"Error stopping recording during shutdown: {e}")
+            if hasattr(self, 'recording_thread') and self.recording_thread and self.recording_thread.is_alive():
+                print("Warning: Recording thread did not stop cleanly within timeout")
+
+            # 4. Hotkey / console / taskbar (no Tk widget updates)
+            try:
+                self.cleanup_GlobalHotkeyMixin()
+            except Exception as e:
+                print(f"Error cleaning up global hotkey during shutdown: {e}")
+
+            if hasattr(self, 'console_output_frame') and self.console_output_frame is not None:
+                try:
+                    self.console_output_frame.restore_streams()
+                except Exception as e:
+                    print(f"Error restoring console streams during shutdown: {e}")
+
+            try:
+                self.stop_taskbar_overlay_flash()
+            except Exception as e:
+                print(f"Error stopping taskbar overlay during shutdown: {e}")
+
+            # 5. Tray stop once (safe here — not from the tray menu callback)
+            if getattr(self, 'system_tray', None):
+                try:
+                    self.system_tray.stop()
+                except Exception as e:
+                    print(f"Error stopping system tray during shutdown: {e}")
+
+            # 6. LabRecorder cleanup only if still recording
+            self.cleanup_lab_recorder()
+
+            # 7. Drop LSL outlets/inlets after recording worker has stopped or timed out
+            try:
+                if hasattr(self, 'outlets') and self.outlets:
+                    outlet_names: List[str] = list(self.outlets.keys())
+                    for an_outlet_name in outlet_names:
+                        try:
+                            self.outlets.pop(an_outlet_name, None)
+                        except Exception as e:
+                            print(f"Error removing outlet {an_outlet_name}: {e}")
+                    self.outlets = None
+            except Exception as e:
+                print(f"Error cleaning up outlets during shutdown: {e}")
+
+            try:
+                if hasattr(self, 'inlets') and self.inlets is not None:
+                    a_names: List[str] = list(self.inlets.keys())
+                    for a_name in a_names:
+                        try:
+                            self.inlets.pop(a_name, None)
+                        except Exception as e:
+                            print(f"Error removing inlet {a_name}: {e}")
+                    self.inlets = None
+            except Exception as e:
+                print(f"Error cleaning up inlets during shutdown: {e}")
+
+            # 8. Release singleton lock
+            try:
+                self.release_singleton_lock()
+            except Exception as e:
+                print(f"Error releasing singleton lock during shutdown: {e}")
+
+        except Exception as e:
+            print(f"Unexpected error during shutdown worker: {e}")
+        finally:
+            self._shutdown_complete = True
 
 
 
