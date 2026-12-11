@@ -5,6 +5,7 @@ flutter_version/xdf_files/*.xdf
 **/__pycache__
 .specstory
 desktop.ini
+.venv/
 .venv.7z
 .cursor/debug.log
 .env
