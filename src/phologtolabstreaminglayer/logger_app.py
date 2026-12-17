@@ -53,6 +53,17 @@ PREFERRED_MIC_DEVICE_SUBSTRING = "HD Pro Webcam C920"
 _DEFAULT_AUTO_SPLIT_MINUTES = 90
 _RECORDING_STOP_JOIN_TIMEOUT = 15.0
 _MAX_AUTO_SPLIT_MINUTES = 1440
+# Outlets this app publishes. Always part of the default recording set.
+_OWN_STREAM_NAMES: Tuple[str, ...] = ("TextLogger", "EventBoard", "WhisperLiveLogger")
+# High-rate streams left unchecked unless the user selects them by hand.
+_DEFAULT_EXCLUDED_STREAM_NAMES = frozenset({"IOGraph_Mouse"})
+
+
+def stream_included_in_default_selection(stream_name: str) -> bool:
+    """Own outlets are always recorded. Other streams are recorded unless excluded."""
+    if stream_name in _OWN_STREAM_NAMES:
+        return True
+    return stream_name not in _DEFAULT_EXCLUDED_STREAM_NAMES
 
 
 def preferred_audio_device_label(
@@ -101,7 +112,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         self.root.title("LSL Logger with XDF Recording")
         self.root.geometry("900x720") # WxH
         
-        self.stream_names = ['TextLogger', 'EventBoard', 'WhisperLiveLogger'] # : List[str]
+        self.stream_names = list(_OWN_STREAM_NAMES) # TextLogger, EventBoard, WhisperLiveLogger
 
         # Set application icon
         self.setup_app_icon()
@@ -2815,11 +2826,20 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
                 self.selected_streams.discard(stream_key)
             ## END for stream_key in disconnected_streams....
 
-            if bool(getattr(self, "auto_add_new_streams", True)):
-                for stream_key in new_keys:
+            auto_add = bool(getattr(self, "auto_add_new_streams", True))
+            for stream_key in new_keys:
+                info = new_discovered[stream_key]
+                try:
+                    name = info.name()
+                except Exception:
+                    name = ""
+                # Own outlets (including WhisperLiveLogger) stay selected even when
+                # auto-add is off. IOGraph_Mouse is never selected automatically.
+                is_own = name in _OWN_STREAM_NAMES
+                if stream_included_in_default_selection(name) and (auto_add or is_own):
                     self.selected_streams.add(stream_key)
-                    newly_selected_infos.append(new_discovered[stream_key])
-                ## END for stream_key in new_keys....
+                    newly_selected_infos.append(info)
+            ## END for stream_key in new_keys....
 
             self.discovered_streams = new_discovered
         return new_keys, newly_selected_infos
@@ -2967,10 +2987,21 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
     
 
     def select_all_streams(self):
-        """Select all discovered streams"""
+        """Select every discovered stream except high-volume exclusions.
+
+        Own streams, including WhisperLiveLogger, are always included.
+        IOGraph_Mouse stays unchecked unless the user selects that row.
+        Streams already checked are left checked.
+        """
         with self._stream_discovery_lock:
-            for stream_key in self.discovered_streams.keys():
-                self.selected_streams.add(stream_key)
+            for stream_key, stream in self.discovered_streams.items():
+                try:
+                    name = stream.name()
+                except Exception:
+                    continue
+                if stream_included_in_default_selection(name):
+                    self.selected_streams.add(stream_key)
+            ## END for stream_key, stream in self.discovered_streams.items()....
         self.update_stream_tree_display()
     
 

@@ -2544,7 +2544,7 @@ wheels = [
 
 [[package]]
 name = "whisper-timestamped"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "../whisper-timestamped" }
 dependencies = [
     { name = "accelerate", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
@@ -2604,6 +2604,8 @@ requires-dist = [
     { name = "keyboard", specifier = ">=0.13.5" },
     { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.10.3" },
     { name = "matplotlib", marker = "extra == 'full'", specifier = ">=3.10.3" },
+    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = "==0.32.4" },
+    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", git = "https://github.com/Neywa-Labs/mlx-audio.git?rev=972abd575e6ac0e52026c4ced37bca1624ca50c7" },
     { name = "mne", specifier = ">=1.10.0" },
     { name = "mne-lsl", specifier = ">=1.10.1" },
     { name = "numpy", specifier = ">=2.2.6" },
@@ -2617,6 +2619,8 @@ requires-dist = [
     { name = "openai-whisper", git = "https://github.com/openai/whisper.git" },
     { name = "pandas", specifier = ">=2.3.1" },
     { name = "phopylslhelper", git = "https://github.com/PhoPersonalOrg/phopylslhelper.git?rev=develop" },
+    { name = "psutil", marker = "extra == 'full'", specifier = ">=5.9.0" },
+    { name = "psutil", marker = "extra == 'gui'", specifier = ">=5.9.0" },
     { name = "pyautogui", specifier = ">=0.9.54" },
     { name = "pyinstaller", specifier = ">=6.15.0" },
     { name = "pylsl", specifier = ">=1.17.6" },
@@ -2654,4 +2658,4 @@ requires-dist = [
     { name = "watchdog", marker = "extra == 'watch'", specifier = ">=4.0.0" },
     { name = "wheel", specifier = ">=0.45.1" },
 ]
-provides-extras = ["dev", "gui", "live", "crisper-ct2", "realtimestt", "watch", "vad-silero", "vad-auditok", "cohere", "test", "full"]
+provides-extras = ["dev", "gui", "live", "crisper-ct2", "realtimestt", "watch", "vad-silero", "vad-auditok", "cohere", "mlx", "test", "full"]

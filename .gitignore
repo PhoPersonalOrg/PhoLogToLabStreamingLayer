@@ -26,3 +26,7 @@ EXTERNAL/PhoPyLSLhelper
 live_audio_settings.json
 transcription_settings.json
 data/_dual_recorder_self_test
+
+# Change Clusters (local metadata — do not commit)
+.vscode/change-clusters/
+.change-clusters/

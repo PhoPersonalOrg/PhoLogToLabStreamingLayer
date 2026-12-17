@@ -82,6 +82,74 @@ class TestStreamAutoAdd(unittest.TestCase):
         self.assertEqual(infos, [])
         self.assertNotIn("EEG_src", app.selected_streams)
 
+    def test_default_selection_includes_every_stream_except_iograph_mouse(self):
+        app = _discovery_app()
+        whisper = _FakeStreamInfo("WhisperLiveLogger")
+        eeg = _FakeStreamInfo("Epoc X", source_id="eeg")
+        mouse = _FakeStreamInfo("IOGraph_Mouse", source_id="mouse")
+        new_keys, infos = app._apply_discovered_streams(
+            {
+                "WhisperLiveLogger_src": whisper,
+                "Epoc X_eeg": eeg,
+                "IOGraph_Mouse_mouse": mouse,
+            }
+        )
+        self.assertEqual(
+            new_keys,
+            {"WhisperLiveLogger_src", "Epoc X_eeg", "IOGraph_Mouse_mouse"},
+        )
+        self.assertIn("WhisperLiveLogger_src", app.selected_streams)
+        self.assertIn("Epoc X_eeg", app.selected_streams)
+        self.assertNotIn("IOGraph_Mouse_mouse", app.selected_streams)
+        self.assertEqual({info.name() for info in infos}, {"WhisperLiveLogger", "Epoc X"})
+
+    def test_whisper_live_logger_selected_even_when_auto_add_disabled(self):
+        app = _discovery_app()
+        app.auto_add_new_streams = False
+        whisper = _FakeStreamInfo("WhisperLiveLogger")
+        mouse = _FakeStreamInfo("IOGraph_Mouse", source_id="mouse")
+        _new_keys, infos = app._apply_discovered_streams(
+            {
+                "WhisperLiveLogger_src": whisper,
+                "IOGraph_Mouse_mouse": mouse,
+            }
+        )
+        self.assertEqual(app.selected_streams, {"WhisperLiveLogger_src"})
+        self.assertEqual(infos, [whisper])
+
+    def test_manual_iograph_selection_survives_refresh(self):
+        app = _discovery_app()
+        mouse = _FakeStreamInfo("IOGraph_Mouse", source_id="mouse")
+        app._apply_discovered_streams({"IOGraph_Mouse_mouse": mouse})
+        self.assertNotIn("IOGraph_Mouse_mouse", app.selected_streams)
+        app.selected_streams.add("IOGraph_Mouse_mouse")
+        new_keys, infos = app._apply_discovered_streams({"IOGraph_Mouse_mouse": mouse})
+        self.assertEqual(new_keys, set())
+        self.assertEqual(infos, [])
+        self.assertIn("IOGraph_Mouse_mouse", app.selected_streams)
+
+    def test_select_all_skips_iograph_and_includes_whisper(self):
+        app = _discovery_app()
+        app.discovered_streams = {
+            "WhisperLiveLogger_src": _FakeStreamInfo("WhisperLiveLogger"),
+            "Epoc X_eeg": _FakeStreamInfo("Epoc X", source_id="eeg"),
+            "IOGraph_Mouse_mouse": _FakeStreamInfo("IOGraph_Mouse", source_id="mouse"),
+        }
+        app.update_stream_tree_display = lambda: None  # type: ignore[method-assign]
+        app.select_all_streams()
+        self.assertIn("WhisperLiveLogger_src", app.selected_streams)
+        self.assertIn("Epoc X_eeg", app.selected_streams)
+        self.assertNotIn("IOGraph_Mouse_mouse", app.selected_streams)
+
+        app.selected_streams.add("IOGraph_Mouse_mouse")
+        app.select_all_streams()
+        self.assertIn("IOGraph_Mouse_mouse", app.selected_streams)
+
+    def test_own_stream_names_include_whisper_live_logger(self):
+        from phologtolabstreaminglayer.logger_app import _OWN_STREAM_NAMES
+
+        self.assertIn("WhisperLiveLogger", _OWN_STREAM_NAMES)
+
     def test_disconnected_stream_removed_from_selection(self):
         app = _discovery_app()
         info_a = _FakeStreamInfo("EEG")
