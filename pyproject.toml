@@ -25,10 +25,6 @@ dependencies = [
     "setuptools>=80.10.2,<81",
     "sounddevice>=0.5.5,<0.6",
     "soundfile>=0.13.1,<0.14",
-    # "torch>=2.7.1; platform_system == 'Darwin' and platform_machine == 'x86_64'",
-    "torch ; platform_machine == 'x86_64' and platform_system == 'Darwin'",
-    "torch>=2.0.0,<2.1.0; platform_system == 'Darwin' and platform_machine == 'x86_64'",
-    # "torch; platform_system != 'Darwin' or platform_machine != 'x86_64'",
     "wheel>=0.47.0,<0.48",
     # [cohere] pulls transformers from GitHub main (Cohere Transcribe 2 / Nano).
     "whisper-timestamped[cohere]>=0.4,<0.5",
@@ -48,6 +44,12 @@ packages = ["src/phologtolabstreaminglayer"]
 environments = [
     "sys_platform == 'win32'",
     "sys_platform == 'linux'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+# whisper-timestamped pins phopylslhelper to a git URL. This replaces that pin
+# with the same local checkout already declared in tool.uv.sources, on every platform.
+override-dependencies = [
+    "phopylslhelper @ file:${PROJECT_ROOT}/../PhoPyLSLhelper",
 ]
 dev-dependencies = [
     "pytest>=7.0.0",
@@ -60,12 +62,27 @@ dev-dependencies = [
 logger_app = "phologtolabstreaminglayer.console:console_main"
 
 [tool.uv.sources]
-lab-recorder-python = { path = "./EXTERNAL/lab-recorder-python", editable = true }
+lab-recorder-python = { path = "../lab-recorder-python", editable = true }
 # Sibling ACTIVE_DEV checkout (includes Cohere Transcribe 2 backend). Refresh
 # EXTERNAL via uv-deps-switcher when packaging against a vendored copy.
 whisper-timestamped = { path = "../whisper-timestamped", editable = true }
-phopylslhelper = { git = "https://github.com/PhoPersonalOrg/phopylslhelper.git", rev='develop' }
+phopylslhelper = { path = "../PhoPyLSLhelper", editable = true }
 phopyqthelper = { path = "../phopyqthelper", editable = true }
+# CUDA wheels for Windows/Linux only. Darwin arm64 resolves torch* from PyPI.
+torch = [
+  { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+  { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchaudio = [
+  { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [tool.pixi.workspace]
 channels = ["conda-forge"]
