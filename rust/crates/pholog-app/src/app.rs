@@ -45,6 +45,7 @@ pub struct PhoLogApp {
     manual_log: String,
     console_lines: Vec<String>,
     confirm_exit: bool,
+    quitting: bool,
     minimized: bool,
     quick_log_open: bool,
     quick_log_draft: String,
@@ -133,6 +134,7 @@ impl PhoLogApp {
             manual_log: String::new(),
             console_lines: Vec::new(),
             confirm_exit: false,
+            quitting: false,
             minimized: false,
             quick_log_open: false,
             quick_log_draft: String::new(),
@@ -186,8 +188,7 @@ impl PhoLogApp {
                     self.restore_from_tray(ctx);
                 }
                 TrayAction::Exit => {
-                    self.session.shutdown();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.quit_app(ctx);
                 }
             }
         }
@@ -207,6 +208,16 @@ impl PhoLogApp {
             };
             tray.set_recording(self.session.recording, &tip);
         }
+    }
+
+    fn quit_app(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        self.confirm_exit = false;
+        self.transcriber.stop();
+        self.vad.stop();
+        self.session.shutdown();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        ctx.request_repaint();
     }
 
     fn restore_from_tray(&mut self, ctx: &egui::Context) {
@@ -243,7 +254,7 @@ impl eframe::App for PhoLogApp {
         self.tick();
         ctx.request_repaint_after(Duration::from_millis(100));
 
-        if ctx.input(|i| i.viewport().close_requested()) && !self.minimized {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.minimized && !self.quitting {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm_exit = true;
         }
@@ -343,9 +354,7 @@ impl eframe::App for PhoLogApp {
                     ui.label("Quit the app, or minimize it to the system tray?");
                     ui.horizontal(|ui| {
                         if ui.button("Quit app").clicked() {
-                            self.session.shutdown();
-                            self.confirm_exit = false;
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            self.quit_app(ctx);
                         }
                         if ui.button("Minimize to system tray").clicked() {
                             self.confirm_exit = false;
