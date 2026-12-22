@@ -19,7 +19,7 @@ use pholog_settings::{
 };
 
 use crate::session::{load_eventboard, LoggerSession};
-use crate::tray::{TrayAction, TrayController};
+use crate::tray::{restore_logger_window, TrayAction, TrayController};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
@@ -40,6 +40,7 @@ pub struct PhoLogApp {
     active_toggles: HashSet<String>,
     tab: Tab,
     dock_expanded: bool,
+    dock_height: f32,
     dock_tab: DockTab,
     manual_log: String,
     console_lines: Vec<String>,
@@ -127,6 +128,7 @@ impl PhoLogApp {
             active_toggles: HashSet::new(),
             tab: Tab::Recording,
             dock_expanded: true,
+            dock_height: 180.0,
             dock_tab: DockTab::LogHistory,
             manual_log: String::new(),
             console_lines: Vec::new(),
@@ -177,14 +179,11 @@ impl PhoLogApp {
         for action in actions {
             match action {
                 TrayAction::Show => {
-                    self.minimized = false;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.restore_from_tray(ctx);
                 }
                 TrayAction::QuickLog => {
                     self.quick_log_open = true;
-                    self.minimized = false;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    self.restore_from_tray(ctx);
                 }
                 TrayAction::Exit => {
                     self.session.shutdown();
@@ -208,6 +207,15 @@ impl PhoLogApp {
             };
             tray.set_recording(self.session.recording, &tip);
         }
+    }
+
+    fn restore_from_tray(&mut self, ctx: &egui::Context) {
+        self.minimized = false;
+        restore_logger_window();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
     }
 
     fn tick(&mut self) {
@@ -257,22 +265,36 @@ impl eframe::App for PhoLogApp {
             });
         });
 
-        egui::TopBottomPanel::bottom("log_dock")
-            .resizable(true)
-            .default_height(if self.dock_expanded { 180.0 } else { 28.0 })
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(if self.dock_expanded { "Hide log" } else { "Show log" })
-                        .clicked()
-                    {
-                        self.dock_expanded = !self.dock_expanded;
-                    }
-                    ui.selectable_value(&mut self.dock_tab, DockTab::LogHistory, "Log History");
-                    ui.selectable_value(&mut self.dock_tab, DockTab::Console, "Console Output");
-                });
-                if self.dock_expanded {
-                    egui::ScrollArea::vertical().stick_to_bottom(true).show(ui, |ui| {
+        let mut dock_panel = egui::TopBottomPanel::bottom("log_dock");
+        if self.dock_expanded {
+            dock_panel = dock_panel
+                .resizable(true)
+                .default_height(self.dock_height)
+                .min_height(80.0);
+        } else {
+            dock_panel = dock_panel.resizable(false).exact_height(32.0);
+        }
+        let dock = dock_panel.show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .button(if self.dock_expanded { "Hide log" } else { "Show log" })
+                    .clicked()
+                {
+                    self.dock_expanded = !self.dock_expanded;
+                }
+                ui.selectable_value(&mut self.dock_tab, DockTab::LogHistory, "Log History");
+                ui.selectable_value(&mut self.dock_tab, DockTab::Console, "Console Output");
+            });
+            if self.dock_expanded {
+                // Fill the panel so a drag keeps the new height instead of snapping
+                // back to the log text's content height.
+                ui.set_min_height(ui.available_height());
+                egui::ScrollArea::vertical()
+                    .id_salt("log_dock_scroll")
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
                         match self.dock_tab {
                             DockTab::LogHistory => {
                                 for (ts, msg) in &self.session.log_lines {
@@ -290,8 +312,11 @@ impl eframe::App for PhoLogApp {
                             }
                         }
                     });
-                }
-            });
+            }
+        });
+        if self.dock_expanded {
+            self.dock_height = dock.response.rect.height().max(80.0);
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
