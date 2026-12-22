@@ -871,7 +871,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             text="Raw audio: idle (starts with XDF)",
             foreground="gray",
         )
-        self.raw_audio_status_label.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(8, 0))
+        self.raw_audio_status_label.grid(row=3, column=0, columnspan=4, sticky=tk.W, pady=(4, 0))
         self.setup_live_log_csv_settings_gui(settings_tab, row=1)
         self.setup_recording_settings_gui(settings_tab, row=2)
 

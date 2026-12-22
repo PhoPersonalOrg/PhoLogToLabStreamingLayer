@@ -1,0 +1,20 @@
+[package]
+name = "pholog-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Shared 16 kHz mic hub, crash-safe WAV, Silero VAD, mic meter, and live log CSV."
+
+[dependencies]
+chrono.workspace = true
+cpal.workspace = true
+crossbeam-channel.workspace = true
+ort.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pholog-settings",
+    "crates/pholog-audio",
+    "crates/pholog-asr",
+    "crates/pholog-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+cpal = "0.15"
+crossbeam-channel = "0.5"
+eframe = "0.31"
+egui = "0.31"
+hound = "3.5"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native"] }
+regex = "1"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tray-icon = "0.19"
+ureq = { version = "2", features = ["tls"] }
+
+lsl-ffi = { path = "../../emotiv-rs-recorder/crates/lsl-ffi" }
+markers-core = { path = "../../emotiv-rs-recorder/crates/markers-core" }
+recorder-core = { path = "../../emotiv-rs-recorder/crates/recorder-core" }
+
+pholog-settings = { path = "crates/pholog-settings" }
+pholog-audio = { path = "crates/pholog-audio" }
+pholog-asr = { path = "crates/pholog-asr" }
+
+# CPU by default. On this Windows CUDA box, build with `--features cuda`.
+transcribe-cpp = { version = "0.6", default-features = false }

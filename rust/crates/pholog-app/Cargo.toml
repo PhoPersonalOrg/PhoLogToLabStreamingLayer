@@ -1,0 +1,36 @@
+[package]
+name = "pholog-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "egui PhoLog logger: LSL markers, XDF recording, live audio, VAD, and Cohere transcription."
+
+[[bin]]
+name = "pholog-app"
+path = "src/main.rs"
+
+[features]
+default = []
+cuda = ["pholog-asr/cuda"]
+vulkan = ["pholog-asr/vulkan"]
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+eframe.workspace = true
+egui.workspace = true
+lsl-ffi.workspace = true
+markers-core.workspace = true
+pholog-asr.workspace = true
+pholog-audio.workspace = true
+pholog-settings.workspace = true
+recorder-core.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tray-icon.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

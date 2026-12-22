@@ -1,0 +1,33 @@
+[package]
+name = "pholog-asr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Native Cohere Transcribe 2 via transcribe-cpp, domain corrections, live JSONL, and batch CLI."
+
+[[bin]]
+name = "pholog-transcribe"
+path = "src/bin/pholog_transcribe.rs"
+
+[features]
+default = []
+cuda = ["transcribe-cpp/cuda"]
+vulkan = ["transcribe-cpp/vulkan"]
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+hound.workspace = true
+lsl-ffi.workspace = true
+markers-core.workspace = true
+pholog-audio.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+transcribe-cpp.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
