@@ -779,33 +779,23 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
     # Resume _____________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ #
     def setup_gui(self):
         """Create the GUI elements"""
-        # Configure root grid - three rows: notebook (top), log display (middle), console output (bottom)
+        # Root rows: notebook, collapsible log dock, VAD status footer
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)  # Notebook row
-        self.root.rowconfigure(1, weight=1)  # Log display row
-        self.root.rowconfigure(2, weight=0)  # Console output row (collapsible, no weight)
-        self.root.rowconfigure(3, weight=0)  # VAD status footer (always visible, no weight)
+        self.root.rowconfigure(1, weight=1)  # Log dock (weight 0 while collapsed)
+        self.root.rowconfigure(2, weight=0)  # VAD status footer (always visible)
 
         # Create tabbed notebook
         self.notebook = ttk.Notebook(self.root)
         self.notebook.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
 
-        # Create tabs
-        recording_tab = ttk.Frame(self.notebook, padding="10")
-        live_audio_tab = ttk.Frame(self.notebook, padding="10")
-        eventboard_tab = ttk.Frame(self.notebook, padding="10")
-        manual_tab = ttk.Frame(self.notebook, padding="10")
-        settings_tab = ttk.Frame(self.notebook, padding="10")
+        recording_outer, recording_tab = self._make_scrollable_tab()
+        settings_outer, settings_tab = self._make_scrollable_tab()
+        self.notebook.add(recording_outer, text="Recording")
+        self.notebook.add(settings_outer, text="Settings")
 
-        self.notebook.add(recording_tab, text="Recording")
-        self.notebook.add(live_audio_tab, text="Live Audio")
-        self.notebook.add(eventboard_tab, text="EventBoard")
-        self.notebook.add(manual_tab, text="Manual Log")
-        self.notebook.add(settings_tab, text="Settings")
-
-        # Configure tab grids
-        for tab in (recording_tab, live_audio_tab, eventboard_tab, manual_tab, settings_tab):
-            tab.columnconfigure(0, weight=1)
+        recording_tab.columnconfigure(0, weight=1)
+        settings_tab.columnconfigure(0, weight=1)
 
         # ------------------------- Recording Tab -------------------------
         # LSL Status label
@@ -839,24 +829,12 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         # Stream Monitor within Recording tab
         self.setup_stream_monitor_gui(recording_tab, row=2)
 
-        # ------------------------- Live Audio Tab -------------------------
-        transcription_frame = self.setup_gui_LiveWhisperTranscriptionAppMixin(live_audio_tab, row=0)
-        self.audio_device_combo.bind("<<ComboboxSelected>>", self._on_audio_device_selected)
-        self.raw_audio_status_label = ttk.Label(
-            transcription_frame,
-            text="Raw audio: idle (starts with XDF)",
-            foreground="gray",
-        )
-        self.raw_audio_status_label.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(8, 0))
+        # EventBoard sits under the stream monitor
+        self.setup_eventboard_gui(recording_tab, row=3)
 
-        # ------------------------- EventBoard Tab -------------------------
-        self.setup_eventboard_gui(eventboard_tab, row=0)
-
-        # ------------------------- Manual Log Tab -------------------------
-        next_row: int = 0
-        input_frame = ttk.Frame(manual_tab)
-        input_frame.grid(row=next_row, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        next_row = next_row + 1
+        # Manual Log sits directly under EventBoard
+        input_frame = ttk.LabelFrame(recording_tab, text="Manual Log", padding="5")
+        input_frame.grid(row=4, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         input_frame.columnconfigure(1, weight=1)
 
         ttk.Label(input_frame, text="Message:").grid(row=0, column=0, sticky=tk.W, padx=(0, 10))
@@ -873,24 +851,26 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         self.log_button = ttk.Button(input_frame, text="Log", command=self.log_message)
         self.log_button.grid(row=0, column=2)
 
-        # Bottom frame for status info
-        bottom_frame = ttk.Frame(manual_tab)
-        bottom_frame.grid(row=next_row, column=0, sticky=(tk.W, tk.E))
-        next_row = next_row + 1
-        bottom_frame.columnconfigure(0, weight=1)
-
         # Status info
-        self.status_info_label = ttk.Label(bottom_frame, text="Ready")
-        self.status_info_label.grid(row=0, column=0, sticky=tk.E)
+        self.status_info_label = ttk.Label(input_frame, text="Ready")
+        self.status_info_label.grid(row=1, column=0, columnspan=3, sticky=tk.E, pady=(6, 0))
 
         # Focus on text entry
         self.text_entry.focus()
 
         # ------------------------- Settings Tab -------------------------
-        self.setup_live_log_csv_settings_gui(settings_tab)
-        self.setup_recording_settings_gui(settings_tab)
+        transcription_frame = self.setup_gui_LiveWhisperTranscriptionAppMixin(settings_tab, row=0)
+        self.audio_device_combo.bind("<<ComboboxSelected>>", self._on_audio_device_selected)
+        self.raw_audio_status_label = ttk.Label(
+            transcription_frame,
+            text="Raw audio: idle (starts with XDF)",
+            foreground="gray",
+        )
+        self.raw_audio_status_label.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(8, 0))
+        self.setup_live_log_csv_settings_gui(settings_tab, row=1)
+        self.setup_recording_settings_gui(settings_tab, row=2)
 
-        # Keyboard shortcuts for tab switching (Ctrl+1..5)
+        # Keyboard shortcuts for tab switching (Ctrl+1 Recording, Ctrl+2 Settings)
         def _select_tab(index: int):
             try:
                 self.notebook.select(index)
@@ -898,43 +878,127 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
                 pass
         self.root.bind_all('<Control-1>', lambda e: _select_tab(0))
         self.root.bind_all('<Control-2>', lambda e: _select_tab(1))
-        self.root.bind_all('<Control-3>', lambda e: _select_tab(2))
-        self.root.bind_all('<Control-4>', lambda e: _select_tab(3))
-        self.root.bind_all('<Control-5>', lambda e: _select_tab(4))
 
         # Default to Recording tab
         self.notebook.select(0)
 
-        # ------------------------- Top-Level Log Display Area -------------------------
-        # Create frame for log display at root level (bottom half of window)
-        log_display_frame = ttk.Frame(self.root, padding="10")
-        log_display_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        log_display_frame.columnconfigure(0, weight=1)
-        log_display_frame.rowconfigure(1, weight=1)  # ScrolledText row
-
-        # Log History label
-        ttk.Label(log_display_frame, text="Log History:").grid(row=0, column=0, sticky=(tk.W, tk.N), pady=(0, 5))
-
-        # Scrolled text widget for log history
-        self.log_display = scrolledtext.ScrolledText(log_display_frame, height=15, width=70)
-        self.log_display.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-
-        # Bottom frame for clear button
-        log_bottom_frame = ttk.Frame(log_display_frame)
-        log_bottom_frame.grid(row=2, column=0, sticky=(tk.W, tk.E), pady=(5, 0))
-        log_bottom_frame.columnconfigure(0, weight=1)
-
-        # Clear log button
-        ttk.Button(log_bottom_frame, text="Clear Log Display", command=self.clear_log_display).grid(row=0, column=0, sticky=tk.W)
-        
-        # ------------------------- Console Output Panel (Collapsible) -------------------------
-        # Create collapsible console output frame for stdout/stderr capture
-        self.console_output_frame = ConsoleOutputFrame(self.root, root=self.root, capture_stdout=True, capture_stderr=True, max_lines=10000, initial_visible=False, height=8)
-        self.console_output_frame.grid(row=2, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=10, pady=(0, 10))
+        # ------------------------- Collapsible Log Dock -------------------------
+        self._setup_log_dock()
 
         # ------------------------- Persistent VAD Status Footer -------------------------
         # Small always-visible voice-activity indicator (green while speech is detected)
-        self.setup_gui_VadStatusMixin(self.root, row=3)
+        self.setup_gui_VadStatusMixin(self.root, row=2)
+
+    def _make_scrollable_tab(self) -> Tuple[ttk.Frame, ttk.Frame]:
+        """Return (notebook page, inner content frame) with a vertical scrollbar."""
+        outer = ttk.Frame(self.notebook)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(outer, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(outer, orient=tk.VERTICAL, command=canvas.yview)
+        inner = ttk.Frame(canvas, padding="10")
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+
+        def _sync_scrollregion(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def _sync_inner_width(event):
+            canvas.itemconfigure(inner_id, width=event.width)
+
+        def _on_mousewheel(event):
+            widget_class = event.widget.winfo_class()
+            if widget_class in ("Treeview", "Text"):
+                return
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            return "break"
+
+        def _bind_mousewheel(_event=None):
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+        def _unbind_mousewheel(_event=None):
+            canvas.unbind_all("<MouseWheel>")
+
+        inner.bind("<Configure>", _sync_scrollregion)
+        canvas.bind("<Configure>", _sync_inner_width)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        outer.bind("<Enter>", _bind_mousewheel)
+        outer.bind("<Leave>", _unbind_mousewheel)
+
+        canvas.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        return outer, inner
+
+    def _setup_log_dock(self) -> None:
+        """Collapsible footer panel with Log History and Console Output tabs."""
+        self._log_dock_visible = True
+        self.log_dock_frame = ttk.Frame(self.root, padding=(10, 4, 10, 4))
+        self.log_dock_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        self.log_dock_frame.columnconfigure(0, weight=1)
+        self.log_dock_frame.rowconfigure(1, weight=1)
+
+        header = ttk.Frame(self.log_dock_frame)
+        header.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        header.columnconfigure(1, weight=1)
+
+        self._log_dock_toggle_btn = ttk.Button(
+            header,
+            text="▼ Logs",
+            width=12,
+            command=self._toggle_log_dock,
+        )
+        self._log_dock_toggle_btn.grid(row=0, column=0, sticky=tk.W)
+
+        self.log_dock_notebook = ttk.Notebook(self.log_dock_frame)
+        self.log_dock_notebook.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(4, 0))
+
+        history_tab = ttk.Frame(self.log_dock_notebook, padding="6")
+        console_tab = ttk.Frame(self.log_dock_notebook, padding="6")
+        self.log_dock_notebook.add(history_tab, text="Log History")
+        self.log_dock_notebook.add(console_tab, text="Console Output")
+
+        history_tab.columnconfigure(0, weight=1)
+        history_tab.rowconfigure(0, weight=1)
+        console_tab.columnconfigure(0, weight=1)
+        console_tab.rowconfigure(0, weight=1)
+
+        self.log_display = scrolledtext.ScrolledText(history_tab, height=10, width=70)
+        self.log_display.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        log_bottom_frame = ttk.Frame(history_tab)
+        log_bottom_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(5, 0))
+        ttk.Button(log_bottom_frame, text="Clear Log Display", command=self.clear_log_display).grid(row=0, column=0, sticky=tk.W)
+
+        self.console_output_frame = ConsoleOutputFrame(
+            console_tab,
+            root=self.root,
+            capture_stdout=True,
+            capture_stderr=True,
+            max_lines=10000,
+            initial_visible=True,
+            height=8,
+            show_toggle=False,
+        )
+        self.console_output_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        self.log_dock_notebook.select(0)
+
+    def _toggle_log_dock(self) -> None:
+        """Show or hide the Log History / Console Output dock."""
+        self._set_log_dock_visible(not self._log_dock_visible)
+
+    def _set_log_dock_visible(self, visible: bool) -> None:
+        """Expand or collapse the log dock; the VAD footer stays visible."""
+        self._log_dock_visible = bool(visible)
+        if self._log_dock_visible:
+            self.log_dock_notebook.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(4, 0))
+            self.log_dock_frame.rowconfigure(1, weight=1)
+            self.root.rowconfigure(1, weight=1)
+            self._log_dock_toggle_btn.configure(text="▼ Logs")
+        else:
+            self.log_dock_notebook.grid_forget()
+            self.log_dock_frame.rowconfigure(1, weight=0)
+            self.root.rowconfigure(1, weight=0)
+            self._log_dock_toggle_btn.configure(text="▶ Logs")
 
 
     def refresh_audio_devices(self):
@@ -1086,10 +1150,10 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         else:
             print("Live log CSV disabled at startup")
 
-    def setup_live_log_csv_settings_gui(self, parent) -> None:
+    def setup_live_log_csv_settings_gui(self, parent, row: int = 1) -> None:
         """Settings tab group for live Log History CSV."""
         frame = ttk.LabelFrame(parent, text="Live Log CSV", padding="5")
-        frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        frame.grid(row=row, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         frame.columnconfigure(1, weight=1)
 
         enabled = True if self.live_log_csv is None else self.live_log_csv.enabled
@@ -1261,10 +1325,10 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         print(f"XDF auto-split minutes: {self.auto_split_minutes}")
         print(f"XDF raw audio: {'enabled' if self.record_raw_audio else 'disabled'}")
 
-    def setup_recording_settings_gui(self, parent) -> None:
+    def setup_recording_settings_gui(self, parent, row: int = 2) -> None:
         """Settings tab group for XDF recording preferences."""
         frame = ttk.LabelFrame(parent, text="XDF Recording", padding="5")
-        frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        frame.grid(row=row, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         frame.columnconfigure(0, weight=1)
 
         self.auto_start_xdf_var = tk.BooleanVar(value=self.auto_start_xdf_on_startup)
@@ -2147,7 +2211,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             pass
 
     def _selected_mic_device(self):
-        """PortAudio index from the Live Audio combo, or None for Default."""
+        """PortAudio index from the Settings audio combo, or None for Default."""
         var = getattr(self, "audio_device_var", None)
         if var is None:
             return None

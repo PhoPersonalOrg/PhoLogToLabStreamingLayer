@@ -116,6 +116,26 @@ class TestConsoleOutputShutdown(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertFalse(second.is_alive())
 
+    def test_embedded_mode_hides_toggle_and_shows_content(self):
+        embedded = ConsoleOutputFrame(
+            self.root,
+            self.root,
+            capture_stdout=False,
+            capture_stderr=False,
+            initial_visible=False,
+            pass_through=False,
+            show_toggle=False,
+        )
+        try:
+            self.assertIsNone(embedded._toggle_btn)
+            self.assertTrue(embedded.is_visible)
+            self.assertTrue(embedded._content_frame.winfo_ismapped() or embedded._content_frame.winfo_manager())
+            embedded.toggle_visibility()
+            self.assertTrue(embedded.is_visible)
+        finally:
+            embedded.restore_streams()
+            embedded.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

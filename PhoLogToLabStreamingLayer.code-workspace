@@ -129,7 +129,42 @@
 		"editorIndentGuide.activeBackground5": "#33ff3386",
 		"editorIndentGuide.activeBackground6": "#ebffeb86"
 	},
-	"specstory.cloudSync.enabled": "never",
+		"specstory.cloudSync.enabled": "never",
+		"actionButtons": {
+			"reloadButton": "↻",
+			"loadNpmCommands": false,
+			"defaultColor": "grey",
+			"commands": [
+				{
+					"name": "$(play) Launch Logger",
+					"tooltip": "Launch PhoLog LSL logger (uv run logger_app)",
+					"color": "#1de9b6",
+					"useVsCodeApi": false,
+					"terminalName": "PhoLog Logger",
+					"command": "uv run --directory \"${workspaceFolder}\" logger_app"
+				},
+				{
+					"name": "$(mic) Transcriber GUI",
+					"tooltip": "Launch Recording Transcriber GUI (uv run --extra gui whisper_timestamped_gui)",
+					"color": "#ed9600",
+					"useVsCodeApi": false,
+					"terminalName": "Recording Transcriber GUI",
+					"command": "uv run --directory \"${workspaceFolder}/../whisper-timestamped\" --extra gui whisper_timestamped_gui"
+				},
+				{
+					"name": "$(record) Launch LabRecorder",
+					"tooltip": "Launch App-LabRecorder GUI (single-file Release build)",
+					"color": "#ffb6c1",
+					"useVsCodeApi": false,
+					"terminalName": "LabRecorder",
+					"command": "& \"${workspaceFolder}/../App-LabRecorder/out/build/win-vs-release-single/Release/LabRecorder.exe\""
+				}
+			]
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"jkearins.action-buttons-ext"
+		]
 	}
-
 }

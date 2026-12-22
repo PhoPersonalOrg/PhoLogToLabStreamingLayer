@@ -219,7 +219,7 @@ class VadStatusMonitor:
         self._model = None
 
     def set_device(self, device: Optional[Union[int, str]]) -> None:
-        """Follow the Live Audio mic selection; the worker re-subscribes."""
+        """Follow the Settings mic selection; the worker re-subscribes."""
         self._desired_device = device
         if self._subscribed and device != self._device:
             self._pending_resubscribe = True
@@ -395,8 +395,8 @@ class VadStatusMixin:
         self.vad_status_bar: Optional[VadStatusBar] = None
         self._vad_monitor: Optional[VadStatusMonitor] = None
 
-    def setup_gui_VadStatusMixin(self, parent, row: int = 3):
-        """Create the footer bar and start the monitor (mic follows Live Audio combo)."""
+    def setup_gui_VadStatusMixin(self, parent, row: int = 2):
+        """Create the footer bar and start the monitor (mic follows the Settings audio combo)."""
         self.vad_status_bar = VadStatusBar(parent)
         self.vad_status_bar.grid(row=row, column=0, sticky=(tk.W, tk.E), padx=10, pady=(0, 4))
         device = None

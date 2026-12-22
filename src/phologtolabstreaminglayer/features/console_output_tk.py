@@ -162,15 +162,20 @@ class ConsoleOutputFrame(ttk.Frame):
         height: Height of the text area in lines. Defaults to 10.
         pass_through: Whether to pass output through to original streams. Defaults to None (auto-detect).
                       If None, automatically detects if console was hidden and disables passthrough.
+        show_toggle: Whether to show the standalone collapse toggle. Defaults to True.
+                     Set False when embedding the capture pane in another container
+                     (the parent then owns collapse/expand).
     """
     
-    def __init__(self, parent, root: tk.Tk, capture_stdout: bool = True, capture_stderr: bool = True, max_lines: int = 10000, initial_visible: bool = False, height: int = 10, pass_through: Optional[bool] = None):
+    def __init__(self, parent, root: tk.Tk, capture_stdout: bool = True, capture_stderr: bool = True, max_lines: int = 10000, initial_visible: bool = False, height: int = 10, pass_through: Optional[bool] = None, show_toggle: bool = True):
         super().__init__(parent)
         
         self._root = root
         self._max_lines = max_lines
         self._auto_scroll = True
-        self._visible = initial_visible
+        self._show_toggle = show_toggle
+        # Embedded panes always show capture content; the host owns collapse.
+        self._visible = True if not show_toggle else initial_visible
         self._height = height
         self._shutting_down = False
         
@@ -202,20 +207,25 @@ class ConsoleOutputFrame(ttk.Frame):
     def _setup_ui(self):
         """Set up the user interface."""
         self.columnconfigure(0, weight=1)
+        self._toggle_frame = None
+        self._toggle_btn = None
+        content_row = 0
+
+        if self._show_toggle:
+            # Toggle bar (always visible in standalone mode)
+            self._toggle_frame = ttk.Frame(self)
+            self._toggle_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(5, 0))
+            self._toggle_frame.columnconfigure(1, weight=1)
+
+            # Toggle button
+            self._toggle_btn = ttk.Button(self._toggle_frame, text="▶ Console Output", width=20, command=self.toggle_visibility)
+            self._toggle_btn.grid(row=0, column=0, sticky=tk.W)
+
+            # Spacer
+            ttk.Frame(self._toggle_frame).grid(row=0, column=1, sticky=(tk.W, tk.E))
+            content_row = 1
         
-        # Toggle bar (always visible)
-        self._toggle_frame = ttk.Frame(self)
-        self._toggle_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(5, 0))
-        self._toggle_frame.columnconfigure(1, weight=1)
-        
-        # Toggle button
-        self._toggle_btn = ttk.Button(self._toggle_frame, text="▶ Console Output", width=20, command=self.toggle_visibility)
-        self._toggle_btn.grid(row=0, column=0, sticky=tk.W)
-        
-        # Spacer
-        ttk.Frame(self._toggle_frame).grid(row=0, column=1, sticky=(tk.W, tk.E))
-        
-        # Content frame (collapsible)
+        # Content frame (collapsible in standalone mode)
         self._content_frame = ttk.Frame(self)
         self._content_frame.columnconfigure(0, weight=1)
         self._content_frame.rowconfigure(1, weight=1)
@@ -248,11 +258,12 @@ class ConsoleOutputFrame(ttk.Frame):
         
         # Set initial visibility
         if self._visible:
-            self._content_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-            self._toggle_btn.configure(text="▼ Console Output")
-            self.rowconfigure(1, weight=1)
+            self._content_frame.grid(row=content_row, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+            if self._toggle_btn is not None:
+                self._toggle_btn.configure(text="▼ Console Output")
+            self.rowconfigure(content_row, weight=1)
         else:
-            self.rowconfigure(1, weight=0)
+            self.rowconfigure(content_row, weight=0)
 
 
     def _setup_streams(self):
@@ -350,20 +361,27 @@ class ConsoleOutputFrame(ttk.Frame):
 
     def toggle_visibility(self):
         """Toggle the visibility of the console output panel."""
+        if not self._show_toggle:
+            return
         self._visible = not self._visible
+        content_row = 1
         
         if self._visible:
-            self._content_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-            self._toggle_btn.configure(text="▼ Console Output")
-            self.rowconfigure(1, weight=1)
+            self._content_frame.grid(row=content_row, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+            if self._toggle_btn is not None:
+                self._toggle_btn.configure(text="▼ Console Output")
+            self.rowconfigure(content_row, weight=1)
         else:
             self._content_frame.grid_forget()
-            self._toggle_btn.configure(text="▶ Console Output")
-            self.rowconfigure(1, weight=0)
+            if self._toggle_btn is not None:
+                self._toggle_btn.configure(text="▶ Console Output")
+            self.rowconfigure(content_row, weight=0)
 
 
     def set_visible(self, visible: bool):
         """Set the visibility of the console output panel."""
+        if not self._show_toggle:
+            return
         if visible != self._visible:
             self.toggle_visibility()
 
