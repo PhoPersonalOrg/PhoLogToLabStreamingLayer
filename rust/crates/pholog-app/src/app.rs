@@ -19,7 +19,7 @@ use pholog_settings::{
 };
 
 use crate::session::{load_eventboard, LoggerSession};
-use crate::tray::{restore_logger_window, TrayAction, TrayController};
+use crate::tray::{restore_logger_window, take_exit_requested, TrayAction, TrayController};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
@@ -211,11 +211,19 @@ impl PhoLogApp {
     }
 
     fn quit_app(&mut self, ctx: &egui::Context) {
-        self.quitting = true;
-        self.confirm_exit = false;
-        self.transcriber.stop();
-        self.vad.stop();
-        self.session.shutdown();
+        if !self.quitting {
+            self.quitting = true;
+            self.confirm_exit = false;
+            // eframe can ignore Close after a tray menu or cancelled X click, so
+            // force the process down if the event loop is still alive.
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(1500));
+                std::process::exit(0);
+            });
+            self.session.shutdown();
+            self.transcriber.stop();
+            self.vad.stop();
+        }
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         ctx.request_repaint();
     }
@@ -251,6 +259,9 @@ impl eframe::App for PhoLogApp {
             self.tray = Some(TrayController::init(ctx));
         }
         self.handle_tray(ctx);
+        if take_exit_requested() {
+            self.quit_app(ctx);
+        }
         self.tick();
         ctx.request_repaint_after(Duration::from_millis(100));
 

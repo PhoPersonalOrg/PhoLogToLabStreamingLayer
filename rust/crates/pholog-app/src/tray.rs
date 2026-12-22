@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
@@ -6,6 +7,12 @@ use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 pub const LOGGER_WINDOW_TITLE: &str = "LSL Logger with XDF Recording";
+
+static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn take_exit_requested() -> bool {
+    EXIT_REQUESTED.swap(false, Ordering::SeqCst)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
@@ -142,6 +149,9 @@ fn menu_action(
 fn dispatch_tray_action(tx: &Sender<TrayAction>, ctx: &egui::Context, action: TrayAction) {
     if matches!(action, TrayAction::Show | TrayAction::QuickLog) {
         restore_logger_window();
+    }
+    if action == TrayAction::Exit {
+        EXIT_REQUESTED.store(true, Ordering::SeqCst);
     }
     let _ = tx.send(action);
     ctx.request_repaint();
