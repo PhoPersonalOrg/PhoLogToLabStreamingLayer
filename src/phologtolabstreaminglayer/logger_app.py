@@ -110,7 +110,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
 
         self.root = root
         self.root.title("LSL Logger with XDF Recording")
-        self.root.geometry("900x720") # WxH
+        self.root.geometry("900x980") # WxH; refined after GUI layout
         
         self.stream_names = list(_OWN_STREAM_NAMES) # TextLogger, EventBoard, WhisperLiveLogger
 
@@ -201,6 +201,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         
         # Create GUI elements first
         self.setup_gui()
+        self._apply_preferred_window_size()
         mark("setup_gui complete")
         
         # Check for recovery files after the UI is responsive
@@ -782,8 +783,9 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         # Root rows: notebook, collapsible log dock, VAD status footer
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)  # Notebook row
-        self.root.rowconfigure(1, weight=1)  # Log dock (weight 0 while collapsed)
+        self.root.rowconfigure(1, weight=0)  # Log dock stays at its requested height
         self.root.rowconfigure(2, weight=0)  # VAD status footer (always visible)
+        self._scrollable_tabs = []
 
         # Create tabbed notebook
         self.notebook = ttk.Notebook(self.root)
@@ -791,6 +793,8 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
 
         recording_outer, recording_tab = self._make_scrollable_tab()
         settings_outer, settings_tab = self._make_scrollable_tab()
+        self._recording_tab_inner = recording_tab
+        self._settings_tab_inner = settings_tab
         self.notebook.add(recording_outer, text="Recording")
         self.notebook.add(settings_outer, text="Settings")
 
@@ -836,6 +840,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         input_frame = ttk.LabelFrame(recording_tab, text="Manual Log", padding="5")
         input_frame.grid(row=4, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         input_frame.columnconfigure(1, weight=1)
+        self.manual_log_frame = input_frame
 
         ttk.Label(input_frame, text="Message:").grid(row=0, column=0, sticky=tk.W, padx=(0, 10))
 
@@ -927,6 +932,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
 
         canvas.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        self._scrollable_tabs.append((canvas, inner))
         return outer, inner
 
     def _setup_log_dock(self) -> None:
@@ -935,7 +941,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         self.log_dock_frame = ttk.Frame(self.root, padding=(10, 4, 10, 4))
         self.log_dock_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_dock_frame.columnconfigure(0, weight=1)
-        self.log_dock_frame.rowconfigure(1, weight=1)
+        self.log_dock_frame.rowconfigure(1, weight=0)
 
         header = ttk.Frame(self.log_dock_frame)
         header.grid(row=0, column=0, sticky=(tk.W, tk.E))
@@ -962,7 +968,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         console_tab.columnconfigure(0, weight=1)
         console_tab.rowconfigure(0, weight=1)
 
-        self.log_display = scrolledtext.ScrolledText(history_tab, height=10, width=70)
+        self.log_display = scrolledtext.ScrolledText(history_tab, height=5, width=70)
         self.log_display.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
 
         log_bottom_frame = ttk.Frame(history_tab)
@@ -976,7 +982,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             capture_stderr=True,
             max_lines=10000,
             initial_visible=True,
-            height=8,
+            height=4,
             show_toggle=False,
         )
         self.console_output_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
@@ -991,8 +997,8 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         self._log_dock_visible = bool(visible)
         if self._log_dock_visible:
             self.log_dock_notebook.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(4, 0))
-            self.log_dock_frame.rowconfigure(1, weight=1)
-            self.root.rowconfigure(1, weight=1)
+            self.log_dock_frame.rowconfigure(1, weight=0)
+            self.root.rowconfigure(1, weight=0)
             self._log_dock_toggle_btn.configure(text="▼ Logs")
         else:
             self.log_dock_notebook.grid_forget()
@@ -1000,6 +1006,46 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
             self.root.rowconfigure(1, weight=0)
             self._log_dock_toggle_btn.configure(text="▶ Logs")
 
+    def _sync_scrollable_tab_heights(self) -> None:
+        """Let each tab canvas request the inner content height."""
+        for canvas, inner in getattr(self, "_scrollable_tabs", []):
+            inner.update_idletasks()
+            canvas.configure(height=max(inner.winfo_reqheight(), 1))
+
+    def _apply_preferred_window_size(self) -> None:
+        """Size the window so Recording content, including EventBoard and Manual Log, fits."""
+        self.root.update_idletasks()
+        self._sync_scrollable_tab_heights()
+        self.root.update_idletasks()
+
+        recording_inner = getattr(self, "_recording_tab_inner", None)
+        recording_h = recording_inner.winfo_reqheight() if recording_inner is not None else 0
+        recording_w = recording_inner.winfo_reqwidth() if recording_inner is not None else 0
+        eventboard = getattr(self, "eventboard_frame", None)
+        manual_log = getattr(self, "manual_log_frame", None)
+        if eventboard is not None:
+            recording_h = max(recording_h, eventboard.winfo_reqheight())
+        if manual_log is not None:
+            recording_h = max(recording_h, manual_log.winfo_reqheight())
+
+        notebook_tab_h = 32
+        dock_h = self.log_dock_frame.winfo_reqheight() if hasattr(self, "log_dock_frame") else 0
+        footer_h = 0
+        vad_bar = getattr(self, "vad_status_bar", None)
+        if vad_bar is not None:
+            footer_h = vad_bar.winfo_reqheight() + 8
+
+        width = max(900, recording_w + 36, self.root.winfo_reqwidth())
+        height = recording_h + notebook_tab_h + dock_h + footer_h + 12
+        height = max(height, 980)
+
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        width = min(width, max(640, screen_w - 40))
+        height = min(height, max(480, screen_h - 80))
+
+        self.root.minsize(min(width, 720), min(height, 480))
+        self.root.geometry(f"{width}x{height}")
 
     def refresh_audio_devices(self):
         """Refresh audio inputs; restore a saved mic by name, else factory C920."""
@@ -1068,6 +1114,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         # Control buttons frame
         button_frame = ttk.Frame(stream_frame)
         button_frame.grid(row=1, column=0, sticky=(tk.W, tk.E))
+        button_frame.columnconfigure(4, weight=1)
         
         # Stream control buttons
         ttk.Button(button_frame, text="Refresh Streams", command=self.refresh_streams).grid(row=0, column=0, padx=(0, 5))
@@ -1075,9 +1122,9 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         ttk.Button(button_frame, text="Select None", command=self.select_no_streams).grid(row=0, column=2, padx=5)
         ttk.Button(button_frame, text="Auto-Select Own", command=self.auto_select_own_streams).grid(row=0, column=3, padx=(5, 0))
         
-        # Stream info label
-        self.stream_info_label = ttk.Label(stream_frame, text="No streams discovered yet")
-        self.stream_info_label.grid(row=2, column=0, sticky=tk.W, pady=(5, 0))
+        # Stream info label sits on the same row as the buttons
+        self.stream_info_label = ttk.Label(button_frame, text="No streams discovered yet")
+        self.stream_info_label.grid(row=0, column=4, sticky=tk.W, padx=(10, 0))
         
         # Initialize stream tracking
         self.stream_tree_items = {}  # Maps stream_key to tree item id
@@ -1441,6 +1488,7 @@ class LoggerApp(RecordingIndicatorIconMixin, GlobalHotkeyMixin, AppThemeMixin, S
         # EventBoard frame
         eventboard_frame = ttk.LabelFrame(parent, text=self.eventboard_config.get('title', 'Event Board'), padding="10")
         eventboard_frame.grid(row=row, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=(0, 10))
+        self.eventboard_frame = eventboard_frame
         
         # Configure grid for 3 rows and 5 columns (each cell has button + dropdown)
         for i in range(3):
