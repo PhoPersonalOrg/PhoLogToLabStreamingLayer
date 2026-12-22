@@ -216,36 +216,47 @@ fn open_stream(
 
     let stream_config: StreamConfig = config.clone().into();
     let in_channels = stream_config.channels as usize;
-    let err_fn = |err| eprintln!("mic stream error: {err}");
 
     match config.sample_format() {
-        SampleFormat::F32 => device
-            .build_input_stream(
-                &stream_config,
-                move |data: &[f32], _| {
-                    let mono = downmix_f32(data, in_channels);
-                    callback(&mono);
-                },
-                err_fn,
-                None,
-            )
-            .map_err(|e| HubError::Cpal(e.to_string())),
-        SampleFormat::I16 => device
-            .build_input_stream(
-                &stream_config,
-                move |data: &[i16], _| {
-                    let converted: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
-                    let mono = downmix_f32(&converted, in_channels);
-                    callback(&mono);
-                },
-                err_fn,
-                None,
-            )
-            .map_err(|e| HubError::Cpal(e.to_string())),
+        SampleFormat::F32 => build_converted_stream(&device, &stream_config, in_channels, callback, |s: f32| s),
+        SampleFormat::I16 => build_converted_stream(&device, &stream_config, in_channels, callback, |s: i16| {
+            s as f32 / 32768.0
+        }),
+        SampleFormat::U8 => build_converted_stream(&device, &stream_config, in_channels, callback, |s: u8| {
+            (s as f32 - 128.0) / 128.0
+        }),
+        SampleFormat::I32 => build_converted_stream(&device, &stream_config, in_channels, callback, |s: i32| {
+            s as f32 / 2147483648.0
+        }),
         other => Err(HubError::Cpal(format!(
             "unsupported sample format {other:?}"
         ))),
     }
+}
+
+fn build_converted_stream<T, F>(
+    device: &cpal::Device,
+    stream_config: &StreamConfig,
+    in_channels: usize,
+    callback: Arc<dyn Fn(&[f32]) + Send + Sync>,
+    convert: F,
+) -> Result<Stream, HubError>
+where
+    T: cpal::SizedSample,
+    F: Fn(T) -> f32 + Send + 'static,
+{
+    device
+        .build_input_stream(
+            stream_config,
+            move |data: &[T], _| {
+                let converted: Vec<f32> = data.iter().copied().map(&convert).collect();
+                let mono = downmix_f32(&converted, in_channels);
+                callback(&mono);
+            },
+            |err| eprintln!("mic stream error: {err}"),
+            None,
+        )
+        .map_err(|e| HubError::Cpal(e.to_string()))
 }
 
 fn downmix_f32(data: &[f32], channels: usize) -> Vec<f32> {

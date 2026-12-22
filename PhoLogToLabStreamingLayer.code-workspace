@@ -144,6 +144,22 @@
 					"command": "uv run --directory \"${workspaceFolder}\" logger_app"
 				},
 				{
+					"name": "$(tools) Build Rust Logger",
+					"tooltip": "Build the Rust PhoLog logger (cargo build -p pholog-app)",
+					"color": "#dea584",
+					"useVsCodeApi": false,
+					"terminalName": "PhoLog Rust Build",
+					"command": "$env:CMAKE_GENERATOR = 'Visual Studio 17 2022'; cargo build --manifest-path \"${workspaceFolder}/rust/Cargo.toml\" -p pholog-app"
+				},
+				{
+					"name": "$(rocket) Launch Rust Logger",
+					"tooltip": "Launch the built Rust PhoLog logger from the repo root",
+					"color": "#ce422b",
+					"useVsCodeApi": false,
+					"terminalName": "PhoLog Rust Logger",
+					"command": "Set-Location -LiteralPath \"${workspaceFolder}\"; $exe = Join-Path \"${workspaceFolder}\" \"rust\\target\\debug\\pholog-app.exe\"; if (-not (Test-Path -LiteralPath $exe)) { throw \"Rust logger is not built. Use Build Rust Logger first.\" }; & $exe"
+				},
+				{
 					"name": "$(mic) Transcriber GUI",
 					"tooltip": "Launch Recording Transcriber GUI (uv run --extra gui whisper_timestamped_gui)",
 					"color": "#ed9600",

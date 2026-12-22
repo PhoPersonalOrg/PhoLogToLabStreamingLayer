@@ -114,10 +114,15 @@ impl RecoverableWavWriter {
     }
 
     pub fn update_meta(&self, key: &str, value: Value) {
-        let mut inner = self.inner.lock().unwrap();
-        inner.extra.insert(key.to_string(), value);
-        drop(inner);
-        self.write_sidecar(self.inner.lock().unwrap().complete, false);
+        // Bind the complete flag before write_sidecar. A MutexGuard temporary in the
+        // call argument would stay alive for the whole statement and deadlock, because
+        // std::sync::Mutex is not reentrant.
+        let complete = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.extra.insert(key.to_string(), value);
+            inner.complete
+        };
+        self.write_sidecar(complete, false);
     }
 
     pub fn write_float32(&self, data: &[f32]) -> std::io::Result<()> {
@@ -383,5 +388,17 @@ mod tests {
         writer.close(true);
         let sidecar: Value = serde_json::from_str(&fs::read_to_string(path.with_extension("json")).unwrap()).unwrap();
         assert_eq!(sidecar["complete"], true);
+    }
+
+    #[test]
+    fn update_meta_does_not_deadlock_on_sidecar_refresh() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("meta.wav");
+        let writer = RecoverableWavWriter::create(&path, 16_000, 1).unwrap();
+        writer.update_meta("start_datetime", Value::String("2026-12-22T04:50:40".into()));
+        let sidecar: Value =
+            serde_json::from_str(&fs::read_to_string(path.with_extension("json")).unwrap()).unwrap();
+        assert_eq!(sidecar["start_datetime"], "2026-12-22T04:50:40");
+        writer.close(true);
     }
 }

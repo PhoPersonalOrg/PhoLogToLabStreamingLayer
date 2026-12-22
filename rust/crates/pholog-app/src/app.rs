@@ -64,7 +64,7 @@ pub struct PhoLogApp {
 }
 
 impl PhoLogApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, xdf_folder: PathBuf) -> Self {
+    pub fn new(_cc: &eframe::CreationContext<'_>, xdf_folder: PathBuf) -> Self {
         let recording_settings = load_recording_settings();
         let live_audio = load_live_audio_settings();
         let transcription = load_transcription_settings();
@@ -105,7 +105,15 @@ impl PhoLogApp {
         };
         vad.start(device_name);
 
-        let session = LoggerSession::new(xdf_folder.clone(), recording_settings.clone(), csv, hub.clone());
+        let mut session = LoggerSession::new(xdf_folder.clone(), recording_settings.clone(), csv, hub.clone());
+        session.mic_device = {
+            let name = audio_device_name_from_label(&selected_device_label);
+            if name == "Default" {
+                None
+            } else {
+                Some(name)
+            }
+        };
         let board = load_eventboard();
         let mut button_offsets = HashMap::new();
         for btn in &board.buttons {
@@ -126,7 +134,7 @@ impl PhoLogApp {
             minimized: false,
             quick_log_open: false,
             quick_log_draft: String::new(),
-            tray: Some(TrayController::init(&cc.egui_ctx)),
+            tray: None,
             hub: hub.clone(),
             vad,
             meter: MeterState::default(),
@@ -220,6 +228,9 @@ impl PhoLogApp {
 
 impl eframe::App for PhoLogApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.tray.is_none() {
+            self.tray = Some(TrayController::init(ctx));
+        }
         self.handle_tray(ctx);
         self.tick();
         ctx.request_repaint_after(Duration::from_millis(100));
@@ -509,6 +520,7 @@ impl PhoLogApp {
                 if ui.button("Apply mic").clicked() {
                     let name = self.selected_device_name();
                     self.live_audio.mic_device_name = name.clone();
+                    self.session.mic_device = name.clone();
                     let _ = self.hub.set_device(name.as_deref());
                     self.vad.set_device(name);
                     self.persist_settings();

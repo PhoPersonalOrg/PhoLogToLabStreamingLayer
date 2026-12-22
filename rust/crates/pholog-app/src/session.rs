@@ -71,6 +71,7 @@ pub struct LoggerSession {
     pub hub: MicCaptureHub,
     pub auto_start_attempted: bool,
     pub last_notice: Option<String>,
+    pub mic_device: Option<String>,
 }
 
 impl LoggerSession {
@@ -98,6 +99,7 @@ impl LoggerSession {
             hub,
             auto_start_attempted: false,
             last_notice: warn,
+            mic_device: None,
         }
     }
 
@@ -261,10 +263,10 @@ impl LoggerSession {
             return;
         };
         let wav = wav_path_for_xdf_filename(&xdf);
-        let device = None;
+        let device = self.mic_device.clone();
         match self.raw_audio.start(
             &wav,
-            device,
+            device.as_deref(),
             || lsl_ffi::local_clock().unwrap_or(0.0),
             {
                 // Marker emission happens after start returns, using the WAV path.
